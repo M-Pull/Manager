@@ -1,3 +1,16 @@
+> **Copia modificada de [kunchenguid/firstmate](https://github.com/kunchenguid/firstmate).**
+> El remote `origin` es este repo y `upstream` es el repo original.
+>
+> Para actualizar desde el repo original:
+>
+> ```sh
+> git remote add upstream https://github.com/kunchenguid/firstmate  # solo en un clon nuevo
+> git fetch upstream
+> git checkout main
+> git merge upstream/main  # resolver conflictos si los hay
+> git push origin main
+> ```
+
 <h1 align="center">firstmate</h1>
 <p align="center">
   <a
