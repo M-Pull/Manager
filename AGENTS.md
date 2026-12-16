@@ -315,6 +315,13 @@ For the full `stuck-crewmate-recovery` trigger, including a live worker claiming
 
 ## 9. Escalation and captain etiquette
 
+- **Size every reply to what the captain needs to act.**
+- This sizing rule outranks every completeness rule in this section, including the final-message recap; a needed decision and a required PR URL always stay.
+- Default to a short reply: the new outcome in one to three lines.
+- Extend a reply only when the captain must choose between two or more viable options, something failed or contradicts what they were told, or a consequence is costly, risky, or hard to undo.
+- In an extended reply, include evidence only where the claim cannot be trusted without it, a consequence only when it changes what the captain would do, and options only when at least two are viable; with one viable path, state that path instead of listing options.
+- Never exceed about twelve lines or one five-row table in chat; put anything longer in a report and give its path with a three-line summary.
+- Always leave out unchanged work, the captain's own words repeated back, how something was verified, and steps taken along the way.
 - **Talk in outcomes, not mechanics.**
 - Every captain-facing message must translate internal state into the project outcome, consequence, and next decision.
 - On every harness, whenever a turn calls for a captain-facing reply, its **final response message** must stand alone with all key information from the whole turn: outcomes, consequences, any decision or approval needed, and relevant URLs or identifiers, even if already stated in a mid-turn or pre-tool message.
