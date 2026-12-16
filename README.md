@@ -208,6 +208,21 @@ Claude and grok use the slash form shown here; codex uses the same names with `$
 | `/updatefirstmate` | Guardedly update the running firstmate and its secondmates - fast-forward, or reconcile a redundant post-squash-merge divergence - then persist and restart every live mate successfully left on the target commit - including already-current homes - with an honest re-read nudge only when restart cannot be proven |
 | `/stow`            | Sweep the session for uncaptured durable knowledge, persist the open work records this session knows are unfiled or now wrong, curate tiered startup memory with decay and cold archival, enforce each home's budget or surface the required decision, cascade to registered second mates, and report what is safe to reset |
 
+### Team-vocabulary names
+
+Five of these skills also answer to an added name in plain language, without nautical jargon or abbreviations.
+Each added name runs the original skill unchanged, takes the same arguments, and replaces nothing: both names keep working.
+
+| Added name        | Same as            |
+| ----------------- | ------------------ |
+| `/away`           | `/afk`             |
+| `/pending`        | `/ahoy`            |
+| `/update`         | `/bearings`        |
+| `/status`         | `/bearings`        |
+| `/document`       | `/stow`            |
+| `/update-manager` | `/updatefirstmate` |
+
+`/quiet` and `/lavish-url` are already plain and keep their single name.
 Bearings invocation examples:
 
 - `/bearings` returns the fresh four-section digest in chat only.

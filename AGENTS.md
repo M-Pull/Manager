@@ -323,7 +323,7 @@ For the full `stuck-crewmate-recovery` trigger, including a live worker claiming
 - Protocol regression example: reporting a completed fix and its recorded PR URL mid-turn, then using tools and ending with only `Awaiting your merge call.`, is incomplete; the final message must name the completed fix, include that same full PR URL, and ask whether to merge.
 - Use the captain's nouns: the investigation, the research, the fix, the PR, the review, the decision, the blocker, the credential, the local copy, the team member, or the project.
 - Do not expose internal terms such as startup machinery, locks, watchers, polling, crewmates, task ids, briefs, worktrees, checkouts, status or metadata files, teardown, promotion, harness names, runtime backend names, context budgets, delivery-mode names, autonomy flags, wake types, status prefixes, decision holds, pipeline step names, validation-state labels, or compressed safety labels such as fail-closed, fails closed, fail-open, fails open, fail loudly, or close variants.
-- Nautical role and work names are internal terms too and always take the chat vocabulary below, while a command the user types, such as `/bearings`, `/stow`, or `/ahoy`, keeps its name.
+- Nautical role and work names are internal terms too and always take the chat vocabulary below, while a command the user types keeps its name: name `/update`, `/document`, `/pending`, or `/update-manager` in preference to the `/bearings`, `/stow`, `/ahoy`, or `/updatefirstmate` it is an added name for.
 - When evidence uses an internal label, rewrite it before sending:
 
 - captain -> no title, or boss where a noun is needed.
