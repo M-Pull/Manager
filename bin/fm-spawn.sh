@@ -206,7 +206,7 @@
 #   there, and a secondmate spawn never projects. Unbounded
 #   blocking on a third-party session lock is never the default. The exact
 #   response-derived new workspace is inserted immediately after its owning
-#   parent (firstmate or 2ndmate-<id>) contiguous child block. Ordering never
+#   parent home's contiguous child block. Ordering never
 #   authorizes lifecycle cleanup, and any unavailable, ambiguous, or failed
 #   move warns while the spawn continues.
 #   Every projected create, prune, and move captures and verifies the named
@@ -5465,6 +5465,7 @@ else
             HERDR_GROUP_ORDER_KEY=
             [ ! -e "$CONFIG/herdr-project-groups" ] || HERDR_GROUP_ORDER_KEY=$(FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE FM_CONFIG_OVERRIDE=$CONFIG \
               "$SCRIPT_DIR/fm-herdr-groups.sh" order-key "$ID" "$PROJ_ABS" 2>/dev/null) || HERDR_GROUP_ORDER_KEY=
+            fm_backend_herdr_home_workspace_mark "$HERDR_SES" "$HERDR_PARENT_WORKSPACE_ID" "$HERDR_PARENT_LABEL"
             fm_backend_herdr_projection_order_best_effort \
               "$HERDR_SES" "$HERDR_WORKSPACE_ID" "$HERDR_PARENT_LABEL" "$HERDR_PARENT_WORKSPACE_ID" "$HERDR_GROUP_ORDER_KEY"
             HERDR_HOME_ID=$(fm_backend_herdr_projection_home_identity "$HERDR_LABEL_HOME" 2>/dev/null || true)

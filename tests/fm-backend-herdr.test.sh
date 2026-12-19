@@ -435,6 +435,46 @@ test_workspace_label_different_secondmates_get_different_labels() {
   pass "fm_backend_herdr_workspace_label: two different secondmate homes get two different, non-colliding labels"
 }
 
+test_workspace_label_secondmate_single_project_uses_project_name() {
+  local home out
+  home="$TMP_ROOT/secondmate-one-project"; mkdir -p "$home/data"
+  printf 'alpha-a1\n' > "$home/.fm-secondmate-home"
+  printf '# Projects\n\n- Alpha Apps [no-mistakes +yolo] - demo suite (added 2026-01-01)\n' > "$home/data/projects.md"
+  out=$( FM_HOME="$home" bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_workspace_label' "$ROOT" )
+  [ "$out" = "Alpha Apps" ] || fail "a secondmate home registering one project should resolve to that project's name, got '$out'"
+  printf -- '- Bravo - legacy line with no bracket (added 2026-01-01)\n' > "$home/data/projects.md"
+  out=$( FM_HOME="$home" bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_workspace_label' "$ROOT" )
+  [ "$out" = "Bravo" ] || fail "a bracketless registry line should still name the project, got '$out'"
+  pass "fm_backend_herdr_workspace_label: a secondmate home registering one project resolves to that project's name"
+}
+
+test_workspace_label_secondmate_without_one_project_keeps_id_label() {
+  local home out name
+  home="$TMP_ROOT/secondmate-many-projects"; mkdir -p "$home/data"
+  printf 'alpha-a1\n' > "$home/.fm-secondmate-home"
+  printf -- '- Alpha [no-mistakes] - one (added 2026-01-01)\n- Bravo [no-mistakes] - two (added 2026-01-01)\n' > "$home/data/projects.md"
+  out=$( FM_HOME="$home" bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_workspace_label' "$ROOT" )
+  [ "$out" = "2ndmate-alpha-a1" ] || fail "a secondmate home registering several projects should keep '2ndmate-<id>', got '$out'"
+  printf '# Projects\n' > "$home/data/projects.md"
+  out=$( FM_HOME="$home" bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_workspace_label' "$ROOT" )
+  [ "$out" = "2ndmate-alpha-a1" ] || fail "a secondmate home registering no project should keep '2ndmate-<id>', got '$out'"
+  for name in firstmate 2ndmate-bravo 'group/app'; do
+    printf -- '- %s [no-mistakes] - reserved (added 2026-01-01)\n' "$name" > "$home/data/projects.md"
+    out=$( FM_HOME="$home" bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_workspace_label' "$ROOT" )
+    [ "$out" = "2ndmate-alpha-a1" ] || fail "a project named '$name' reads as another firstmate container and should keep '2ndmate-<id>', got '$out'"
+  done
+  pass "fm_backend_herdr_workspace_label: a secondmate home with no single usable project name keeps '2ndmate-<id>'"
+}
+
+test_workspace_label_primary_home_ignores_its_registry() {
+  local home out
+  home="$TMP_ROOT/primary-home-one-project"; mkdir -p "$home/data"
+  printf -- '- Alpha [no-mistakes] - one (added 2026-01-01)\n' > "$home/data/projects.md"
+  out=$( FM_HOME="$home" bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_workspace_label' "$ROOT" )
+  [ "$out" = "firstmate" ] || fail "a primary home should resolve to 'firstmate' whatever its registry names, got '$out'"
+  pass "fm_backend_herdr_workspace_label: a primary home registering one project still resolves to 'firstmate'"
+}
+
 # --- fm_backend_herdr_cli: session targeting (2026-07-02 incident fix) -------
 
 test_cli_helper_sets_env_and_appends_trailing_session_flag() {
@@ -1440,6 +1480,45 @@ test_workspace_ensure_other_home_ignores_the_launcher_identity() {
   [ "$out" = w1 ] || fail "an other-home container should resolve by this home's own label, got '$out'"
   assert_not_contains "$(cat "$log")" $'\x1f''pane'$'\x1f''get' "an other-home container must not inherit the launcher's workspace"
   pass "fm_backend_herdr_workspace_ensure: a --secondmate container resolves that home's own workspace, not the launcher's"
+}
+
+test_workspace_ensure_renames_a_secondmate_id_labeled_workspace_to_its_project() {
+  local dir log resp fb out home
+  dir="$TMP_ROOT/ensure-adopt-legacy"; mkdir -p "$dir/responses"; log="$dir/log"; resp="$dir/responses"; : > "$log"
+  home="$TMP_ROOT/ensure-adopt-legacy-home"; mkdir -p "$home/data"
+  printf 'alpha-a1\n' > "$home/.fm-secondmate-home"
+  printf -- '- Alpha [no-mistakes] - one (added 2026-01-01)\n' > "$home/data/projects.md"
+  printf '{"result":{"workspaces":[{"workspace_id":"w1","label":"firstmate"},{"workspace_id":"w4","label":"2ndmate-alpha-a1"}]}}\n' > "$resp/1.out"
+  cp "$resp/1.out" "$resp/2.out"
+  printf '{"result":{"workspace":{"workspace_id":"w4","label":"Alpha"}}}\n' > "$resp/3.out"
+  fb=$(make_herdr_fakebin "$dir")
+  out=$( PATH="$fb:$PATH" FM_HOME="$home" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" HERDR_SESSION=fmtest \
+    bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_workspace_ensure fmtest /tmp other-home' "$ROOT" )
+  [ "$out" = w4 ] || fail "the home's one id-labeled workspace should be adopted under the project name, got '$out'"
+  assert_contains "$(cat "$log")" $'\x1f''workspace'$'\x1f''rename'$'\x1f''w4'$'\x1f''Alpha' \
+    "the id-labeled workspace was not renamed to the project name"
+  assert_not_contains "$(cat "$log")" $'\x1f''workspace'$'\x1f''create' \
+    "a second workspace was created beside the home's id-labeled one"
+  pass "fm_backend_herdr_workspace_ensure: a secondmate's id-labeled workspace is renamed to its project and adopted, not duplicated"
+}
+
+test_workspace_ensure_keeps_ambiguous_id_labeled_workspaces_untouched() {
+  local dir log resp fb out home
+  dir="$TMP_ROOT/ensure-adopt-ambiguous"; mkdir -p "$dir/responses"; log="$dir/log"; resp="$dir/responses"; : > "$log"
+  home="$TMP_ROOT/ensure-adopt-ambiguous-home"; mkdir -p "$home/data"
+  printf 'alpha-a1\n' > "$home/.fm-secondmate-home"
+  printf -- '- Alpha [no-mistakes] - one (added 2026-01-01)\n' > "$home/data/projects.md"
+  printf '{"result":{"workspaces":[{"workspace_id":"w4","label":"2ndmate-alpha-a1"},{"workspace_id":"w5","label":"2ndmate-alpha-a1"}]}}\n' > "$resp/1.out"
+  cp "$resp/1.out" "$resp/2.out"
+  printf '{"result":{"workspace":{"workspace_id":"w9","label":"Alpha"},"tab":{"tab_id":"w9:t1"},"root_pane":{"pane_id":"w9:p1"}}}\n' > "$resp/3.out"
+  fb=$(make_herdr_fakebin "$dir")
+  out=$( PATH="$fb:$PATH" FM_HOME="$home" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" HERDR_SESSION=fmtest \
+    bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_workspace_ensure fmtest /tmp other-home' "$ROOT" )
+  [ "$out" = w9 ] || fail "two id-labeled workspaces identify neither, so the project workspace should be created, got '$out'"
+  assert_not_contains "$(cat "$log")" $'\x1f''workspace'$'\x1f''rename' "an ambiguous id-labeled workspace was renamed"
+  assert_contains "$(cat "$log")" $'\x1f''workspace'$'\x1f''create'$'\x1f''--cwd'$'\x1f''/tmp'$'\x1f''--label'$'\x1f''Alpha' \
+    "the project-named workspace was not created"
+  pass "fm_backend_herdr_workspace_ensure: several id-labeled workspaces are left alone and the project workspace is created"
 }
 
 test_container_ensure_refuses_an_ambiguous_home_label() {
@@ -3702,6 +3781,76 @@ SH
   [ "$(cat "$mover_log")" = "$(cd /tmp && pwd -P)/fmtest.sock"$'\t'"w6"$'\t'"2" ] \
     || fail "intervening parent block prevented the owning-parent insertion: $(cat "$mover_log")"
   pass "herdr presentation ordering: intervening parent child blocks remain traversable"
+}
+
+test_projection_order_traverses_a_marked_project_named_parent() {
+  local dir log resp fb mover mover_log out status
+  dir="$TMP_ROOT/projection-order-marked-parent"; mkdir -p "$dir/responses"
+  log="$dir/log"; resp="$dir/responses"; mover="$dir/mover"; mover_log="$dir/mover.log"
+  : > "$log"; : > "$mover_log"
+  printf '%s\n' '{"result":{"workspaces":[{"workspace_id":"w1","label":"firstmate"},{"workspace_id":"w3","label":"Alpha","tokens":{"fm_home":"1"}},{"workspace_id":"w5","label":"└ alpha-child · p:QqWwEeRrTtYyUuIiOoPpAa"},{"workspace_id":"w6","label":"└ new-first · p:ZyXwVuTsRqPoNmLkJiHgFe"}]}}' > "$resp/1.out"
+  printf '%s\n' '{"client":{"version":"0.7.4","protocol":16},"server":{"running":true}}' > "$resp/2.out"
+  # shellcheck disable=SC2016
+  printf '%s\n' '{"schemas":{"request":{"oneOf":[{"properties":{"method":{"const":"workspace.move"}}}],"$defs":{"WorkspaceMoveParams":{"required":["workspace_id","insert_index"],"properties":{"insert_index":{"type":"integer"}}}}}}}' > "$resp/3.out"
+  printf '%s\n' '{"sessions":[{"name":"fmtest","running":true,"socket_path":"/tmp/fmtest.sock"}]}' > "$resp/4.out"
+  cat > "$mover" <<'SH'
+#!/usr/bin/env bash
+printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$FM_FAKE_MOVER_LOG"
+printf '%s\n' '{"id":"fm-workspace-move","result":{"type":"workspace_list","workspaces":[{"workspace_id":"w1","label":"firstmate"},{"workspace_id":"w6","label":"└ new-first · p:ZyXwVuTsRqPoNmLkJiHgFe"},{"workspace_id":"w3","label":"Alpha","tokens":{"fm_home":"1"}},{"workspace_id":"w5","label":"└ alpha-child · p:QqWwEeRrTtYyUuIiOoPpAa"}]}}'
+SH
+  chmod +x "$mover"
+  fb=$(make_herdr_fakebin "$dir")
+  out=$(PATH="$fb:$PATH" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" FM_HERDR_SCRIPT_STATUS=1 \
+    FM_BACKEND_HERDR_WORKSPACE_MOVER="$mover" FM_FAKE_MOVER_LOG="$mover_log" \
+    bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_projection_focus_snapshot() { printf "w3\tw3:t1"; }; fm_backend_herdr_projection_focus_restore() { return 0; }; fm_backend_herdr_projection_order_best_effort fmtest w6 firstmate' "$ROOT" 2>&1)
+  status=$?
+  [ "$status" -eq 0 ] || fail "a marked project-named parent must not fail the spawn: $out"
+  [ -z "$out" ] || fail "a marked project-named parent's child block emitted a warning: $out"
+  [ "$(cat "$mover_log")" = "$(cd /tmp && pwd -P)/fmtest.sock"$'\t'"w6"$'\t'"1" ] \
+    || fail "a marked project-named parent prevented the owning-parent insertion: $(cat "$mover_log")"
+  pass "herdr presentation ordering: a project-named home workspace carrying the fm_home token is traversed as a parent"
+}
+
+test_projection_order_unmarked_project_named_parent_is_read_only() {
+  local dir log resp fb mover out status
+  dir="$TMP_ROOT/projection-order-unmarked-parent"; mkdir -p "$dir/responses"
+  log="$dir/log"; resp="$dir/responses"; mover="$dir/mover"; : > "$log"
+  printf '%s\n' '{"result":{"workspaces":[{"workspace_id":"w1","label":"firstmate"},{"workspace_id":"w3","label":"Alpha"},{"workspace_id":"w5","label":"└ alpha-child · p:QqWwEeRrTtYyUuIiOoPpAa"},{"workspace_id":"w6","label":"└ new-first · p:ZyXwVuTsRqPoNmLkJiHgFe"}]}}' > "$resp/1.out"
+  cat > "$mover" <<'SH'
+#!/usr/bin/env bash
+echo called > "$FM_FAKE_MOVER_CALLED"
+exit 0
+SH
+  chmod +x "$mover"
+  fb=$(make_herdr_fakebin "$dir")
+  out=$(PATH="$fb:$PATH" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" \
+    FM_BACKEND_HERDR_WORKSPACE_MOVER="$mover" FM_FAKE_MOVER_CALLED="$dir/called" \
+    bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_projection_order_best_effort fmtest w6 firstmate' "$ROOT" 2>&1)
+  status=$?
+  [ "$status" -eq 0 ] || fail "an unmarked project-named parent must not fail the spawn"
+  assert_contains "$out" "ambiguous workspace layout" "a child under an unmarked, unrecognized workspace did not warn"
+  [ ! -e "$dir/called" ] || fail "a child under an unmarked, unrecognized workspace attempted workspace.move"
+  pass "herdr presentation ordering: an unmarked project-named workspace is not taken for a parent"
+}
+
+test_home_workspace_mark_reports_only_a_project_named_parent() {
+  local dir log resp fb
+  dir="$TMP_ROOT/home-workspace-mark"; mkdir -p "$dir/responses"; log="$dir/log"; resp="$dir/responses"; : > "$log"
+  fb=$(make_herdr_fakebin "$dir")
+  PATH="$fb:$PATH" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" \
+    bash -c '. "$0/bin/backends/herdr.sh"
+      fm_backend_herdr_home_workspace_mark fmtest w1 firstmate
+      fm_backend_herdr_home_workspace_mark fmtest w2 2ndmate-alpha-a1
+      fm_backend_herdr_home_workspace_mark fmtest "" Alpha' "$ROOT" \
+    || fail "marking a workspace that needs no mark must still succeed"
+  [ ! -s "$log" ] || fail "a 'firstmate' or '2ndmate-<id>' parent, or an unknown workspace, must cost no herdr call: $(cat "$log")"
+  printf '1\n' > "$resp/1.exit"
+  PATH="$fb:$PATH" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" \
+    bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_home_workspace_mark fmtest w3 Alpha' "$ROOT" \
+    || fail "a refused workspace metadata report must not fail the spawn"
+  assert_contains "$(cat "$log")" $'\x1f''workspace'$'\x1f''report-metadata'$'\x1f''w3'$'\x1f''--source'$'\x1f''firstmate'$'\x1f''--token'$'\x1f''fm_home=1' \
+    "a project-named parent was not marked with the fm_home token"
+  pass "fm_backend_herdr_home_workspace_mark: reports fm_home only on a project-named parent and never fails the spawn"
 }
 
 test_projection_order_human_spaces_never_move_targets() {
@@ -6668,6 +6817,9 @@ test_workspace_label_secondmate_home_uses_marker_id
 test_workspace_label_secondmate_marker_trims_whitespace
 test_workspace_label_empty_marker_falls_back_to_primary
 test_workspace_label_different_secondmates_get_different_labels
+test_workspace_label_secondmate_single_project_uses_project_name
+test_workspace_label_secondmate_without_one_project_keeps_id_label
+test_workspace_label_primary_home_ignores_its_registry
 test_cli_helper_sets_env_and_appends_trailing_session_flag
 test_agent_state_bypasses_a_stale_client_shadowing_a_compatible_one
 test_recovery_grade_read_widens_only_at_its_own_boundary
@@ -6709,6 +6861,8 @@ test_launcher_identity_refuses_a_workspace_missing_from_the_session
 test_workspace_ensure_prefers_the_launcher_over_the_first_label_match
 test_workspace_ensure_refuses_an_ambiguous_label_with_no_launcher
 test_workspace_ensure_other_home_ignores_the_launcher_identity
+test_workspace_ensure_renames_a_secondmate_id_labeled_workspace_to_its_project
+test_workspace_ensure_keeps_ambiguous_id_labeled_workspaces_untouched
 test_container_ensure_refuses_an_ambiguous_home_label
 test_container_ensure_starts_server_and_workspace
 test_server_ensure_scrubs_home_and_harness_identity
@@ -6791,6 +6945,9 @@ test_projection_order_secondmate_parent_block
 test_projection_order_group_key_places_new_task_inside_its_group
 test_projection_order_foreign_legacy_child_is_read_only
 test_projection_order_allows_intervening_parent_child_block
+test_projection_order_traverses_a_marked_project_named_parent
+test_projection_order_unmarked_project_named_parent_is_read_only
+test_home_workspace_mark_reports_only_a_project_named_parent
 test_projection_order_human_spaces_never_move_targets
 test_projection_order_failure_warns_without_cleanup_or_spawn_failure
 test_projection_order_ambiguous_existing_block_is_read_only

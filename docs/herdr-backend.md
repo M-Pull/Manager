@@ -108,9 +108,13 @@ When the launcher has no Herdr workspace to inherit, the adapter maintains one d
 | Home | Workspace label |
 | --- | --- |
 | Primary | `firstmate` |
-| Secondmate | `2ndmate-<secondmate-id>`, derived from its validated `.fm-secondmate-home` marker |
+| Secondmate registering exactly one project | That project's name, read from the home's own `data/projects.md` |
+| Any other secondmate | `2ndmate-<secondmate-id>`, derived from its validated `.fm-secondmate-home` marker |
 
 A secondmate launched by the primary receives a narrowly scoped home override during container creation.
+A project named `firstmate`, named like a `2ndmate-` or projected-child label, or holding a `/` never names a workspace, so that secondmate keeps `2ndmate-<secondmate-id>`.
+A secondmate's label follows its registry: a home that gains a second project or loses its only one resolves to `2ndmate-<secondmate-id>` from then on, and its next launch creates that workspace.
+Two secondmates whose only project is the same resolve to one label and share one workspace.
 
 ### Watching tasks
 
@@ -154,9 +158,11 @@ Firstmate running outside Herdr entirely has no launcher workspace to inherit, s
 That path needs the home label to identify exactly one workspace.
 Two workspaces sharing it are an unresolvable placement and refuse rather than adopting either.
 
-Avoid naming a personal workspace `firstmate` or `2ndmate-<id>` for that reason.
+Avoid naming a personal workspace `firstmate`, `2ndmate-<id>`, or the name of a project a secondmate owns for that reason.
 Also avoid it because the adapter cannot distinguish that label collision from its own container.
 
+A secondmate workspace still labeled `2ndmate-<id>` is renamed to the project name the next time that secondmate is launched, when no workspace carries the project name and exactly one carries the id label.
+Several workspaces sharing the id label are left alone, and the launch creates the project-named workspace instead.
 An older secondmate workspace using `firstmate-<id>` is not migrated automatically.
 Rename it manually before expecting new tasks or recovery to use it.
 
@@ -290,6 +296,10 @@ Projected children are placed in one contiguous block immediately after their ow
 - The socket.
 - `python3`.
 - The account-private per-session lock.
+
+Another home's parent workspace is recognized by its `firstmate` or `2ndmate-<id>` label.
+A project name carries no such shape, so a home whose parent is named after its project reports the display-only `fm_home` workspace token on that exact parent before each ordering pass.
+Herdr drops tokens on a restart and releases without workspace metadata refuse the report, so until that home next launches a child its block reads as a manually interleaved child.
 
 Existing legacy child labels may extend an already adjacent block read-only but are never renamed or migrated.
 A foreign, ambiguous, detached, or manually interleaved child makes ordering skip with a warning rather than rewriting the layout.

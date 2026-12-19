@@ -136,6 +136,9 @@ FM_BACKEND_HERDR_ESCALATED_PREFIX=".herdr-escalated-"
 # at a seeded secondmate home's root, containing exactly that secondmate's id.
 # The primary firstmate home never carries this marker.
 FM_BACKEND_HERDR_SECONDMATE_MARKER=".fm-secondmate-home"
+# Display-only workspace token naming a firstmate home's own parent workspace
+# (fm_backend_herdr_home_workspace_mark reports it, presentation ordering reads it).
+FM_BACKEND_HERDR_HOME_TOKEN="fm_home"
 # The presentation projection is intentionally separate from the authoritative
 # task endpoint record.
 # A per-task journal lives under state/ as <id>.herdr-presentation.
@@ -342,28 +345,74 @@ fm_backend_herdr_presentation_enabled() {  # <config-dir> [<state-dir>]
 }
 
 # fm_backend_herdr_workspace_label: the per-firstmate-HOME herdr workspace
-# label (docs/herdr-backend.md "Default task container shape"). The PRIMARY home (no
-# secondmate marker) resolves to the constant "firstmate", byte-identical to
-# every pre-existing task's recorded label - no forced migration. A SECONDMATE
-# home resolves to "2ndmate-<secondmate-id>", so its tasks land in their own
-# workspace, obviously distinguishable from the primary's (and from every
-# other secondmate's) in herdr's spaces sidebar. Read fresh from FM_HOME on
+# label (docs/herdr-backend.md "Watching and task containers" owns the
+# contract). The PRIMARY home (no secondmate marker) resolves to the constant
+# "firstmate", byte-identical to every pre-existing task's recorded label - no
+# forced migration. A SECONDMATE home resolves to the name of the one project
+# its own registry names (fm_backend_herdr_secondmate_project_label), so
+# herdr's spaces sidebar reads as the project, and otherwise to
+# "2ndmate-<secondmate-id>" (fm_backend_herdr_workspace_legacy_label), so its
+# tasks land in their own workspace either way. Read fresh from FM_HOME on
 # every call rather than cached at source time: FM_HOME is the home's own
 # durable identity, not env plumbing threaded through a call chain, so the
-# label is automatically stable across every respawn/recovery for the life of
-# that home. fm-spawn.sh briefly shadows FM_HOME to a secondmate's own home
-# when the PRIMARY spawns that secondmate (its own process's FM_HOME still
-# names the primary at that point) - see fm-spawn.sh's herdr case arm.
+# label is stable across every respawn/recovery for as long as that home's
+# registry names the same one project. fm-spawn.sh briefly shadows FM_HOME to a
+# secondmate's own home when the PRIMARY spawns that secondmate (its own
+# process's FM_HOME still names the primary at that point) - see fm-spawn.sh's
+# herdr case arm.
 fm_backend_herdr_workspace_label() {
-  local marker="$FM_HOME/$FM_BACKEND_HERDR_SECONDMATE_MARKER" id
-  if [ -f "$marker" ]; then
-    id=$(tr -d '[:space:]' < "$marker" 2>/dev/null)
-    if [ -n "$id" ]; then
-      printf '2ndmate-%s' "$id"
-      return 0
-    fi
+  local legacy project
+  legacy=$(fm_backend_herdr_workspace_legacy_label) || {
+    printf 'firstmate'
+    return 0
+  }
+  if project=$(fm_backend_herdr_secondmate_project_label); then
+    printf '%s' "$project"
+    return 0
   fi
-  printf 'firstmate'
+  printf '%s' "$legacy"
+}
+
+# fm_backend_herdr_workspace_legacy_label: "2ndmate-<secondmate-id>" for a
+# secondmate home, the label every such home had before it could be named
+# after its project and still has when it names no single project. Returns 1
+# and prints nothing for a primary home (no marker, or an empty one).
+fm_backend_herdr_workspace_legacy_label() {
+  local marker="$FM_HOME/$FM_BACKEND_HERDR_SECONDMATE_MARKER" id
+  [ -f "$marker" ] || return 1
+  id=$(tr -d '[:space:]' < "$marker" 2>/dev/null)
+  [ -n "$id" ] || return 1
+  printf '2ndmate-%s' "$id"
+}
+
+# fm_backend_herdr_secondmate_project_label: the name of the ONE project this
+# home's data/projects.md registers (bin/fm-project-mode.sh owns that line
+# format), or nothing and status 1. A registry that is absent, names no
+# project, or names several returns 1, because no one project then names the
+# home. So does a name that reads as another firstmate container: "firstmate",
+# a "2ndmate-" id label, a projected-child label, or one holding a "/" or a
+# control character.
+fm_backend_herdr_secondmate_project_label() {
+  local registry="$FM_HOME/data/projects.md" name
+  [ -f "$registry" ] || return 1
+  name=$(awk '
+    /^- / {
+      line = substr($0, 3)
+      bracket = index(line, " [")
+      dash = index(line, " - ")
+      stop = 0
+      if (bracket > 0 && (dash == 0 || bracket < dash)) stop = bracket
+      else if (dash > 0) stop = dash
+      if (stop <= 1) next
+      count++
+      name = substr(line, 1, stop - 1)
+    }
+    END { if (count == 1) print name; else exit 1 }
+  ' "$registry" 2>/dev/null) || return 1
+  case "$name" in
+    ''|firstmate|2ndmate-*|'└ '*|*/*|*[[:cntrl:]]*) return 1 ;;
+  esac
+  printf '%s' "$name"
 }
 
 # fm_backend_herdr_cli: run `herdr <args...>` scoped to <session>, setting
@@ -1482,11 +1531,33 @@ fm_backend_herdr_pane_idle_shell_sample() {  # <session> <pane-id>
   printf '%s\n' "$shell_pid"
 }
 
+# fm_backend_herdr_home_workspace_mark: report the display-only fm_home token
+# on <workspace-id>, this home's own parent workspace, so every home's ordering
+# pass can tell it is a firstmate home although <label> is a project name.
+# A "firstmate" or "2ndmate-<id>" label already says so and costs no call.
+# Best-effort and always returns success: Herdr drops tokens on a restart and a
+# release without workspace metadata refuses the call, and either way ordering
+# then treats the workspace as it would any unmarked one until the next mark.
+fm_backend_herdr_home_workspace_mark() {  # <session> <workspace-id> <label>
+  local session=$1 workspace=$2 label=$3
+  [ -n "$workspace" ] || return 0
+  case "$label" in
+    firstmate) return 0 ;;
+    2ndmate-*) case "$label" in */*) ;; *) return 0 ;; esac ;;
+  esac
+  fm_backend_herdr_cli "$session" workspace report-metadata "$workspace" \
+    --source firstmate --token "$FM_BACKEND_HERDR_HOME_TOKEN=1" >/dev/null 2>&1 || true
+  return 0
+}
+
 # fm_backend_herdr_projection_order_best_effort: place the exact workspace id
 # returned by THIS projected create immediately after its owning parent's
 # contiguous child block and before the next parent.
 #
-# <parent-label> is the owning FM_HOME label (firstmate or 2ndmate-<id>).
+# <parent-label> is the owning FM_HOME label (fm_backend_herdr_workspace_label).
+# Another home's parent is recognized by its "firstmate" or "2ndmate-<id>"
+# label, or by the fm_home token fm_backend_herdr_home_workspace_mark reports
+# on a home workspace named after its project.
 # Optional <parent-workspace-id> is that parent's EXACT id, which the caller
 # already resolved from the launching agent's own herdr identity. When given it
 # anchors the owning parent by id, so two workspaces sharing the home label no
@@ -1525,7 +1596,7 @@ fm_backend_herdr_projection_order_best_effort() {  # <session> <created-workspac
     echo "warning: herdr presentation ordering could not list workspaces; leaving worker in Herdr's current order" >&2
     return 0
   }
-  analysis=$(printf '%s' "$list" | jq -c --arg created "$created" --arg parent "$parent" --arg parent_ws "$parent_ws" --arg group_key "$group_key" '
+  analysis=$(printf '%s' "$list" | jq -c --arg created "$created" --arg parent "$parent" --arg parent_ws "$parent_ws" --arg group_key "$group_key" --arg home_token "$FM_BACKEND_HERDR_HOME_TOKEN" '
     def is_parent:
       if ($parent_ws | length) > 0
       then .workspace_id == $parent_ws
@@ -1533,7 +1604,8 @@ fm_backend_herdr_projection_order_best_effort() {  # <session> <created-workspac
       end;
     def is_top_level_parent:
       (.label | type) == "string"
-      and ((.label == "firstmate") or (.label | test("^2ndmate-[^/]+$")));
+      and ((.label == "firstmate") or (.label | test("^2ndmate-[^/]+$"))
+        or ((.tokens[$home_token]? // null) | type) == "string");
     def is_new_child:
       (.label | type) == "string"
       and (.label | test("^└ .+ · p:[A-Za-z0-9_-]{22}$"));
@@ -1840,6 +1912,28 @@ fm_backend_herdr_workspace_find() {  # <session>
   fm_backend_herdr_workspace_find_all "$1" | head -1
 }
 
+# fm_backend_herdr_workspace_adopt_legacy: carry this secondmate home's
+# workspace over from its "2ndmate-<id>" label
+# (fm_backend_herdr_workspace_legacy_label) to <label>, the project name the
+# home now resolves to, and echo its workspace id. Called only once no
+# workspace carries <label>, so a home that was launched under the id label
+# keeps its one workspace rather than gaining a second. Renames only when
+# exactly one workspace carries the id label; a primary home, a home whose
+# label is still the id label, no match, several matches, and a refused rename
+# all return 1 with nothing changed, and the caller creates the workspace.
+fm_backend_herdr_workspace_adopt_legacy() {  # <session> <label>
+  local session=$1 label=$2 legacy list wsid
+  legacy=$(fm_backend_herdr_workspace_legacy_label) || return 1
+  [ "$legacy" != "$label" ] || return 1
+  list=$(fm_backend_herdr_cli "$session" workspace list 2>/dev/null) || return 1
+  wsid=$(printf '%s' "$list" | jq -r --arg want "$legacy" '
+    [.result.workspaces[]? | select(.label == $want) | .workspace_id]
+    | if length == 1 then .[0] else empty end' 2>/dev/null) || return 1
+  [ -n "$wsid" ] || return 1
+  fm_backend_herdr_cli "$session" workspace rename "$wsid" "$label" >/dev/null 2>&1 || return 1
+  printf '%s' "$wsid"
+}
+
 # fm_backend_herdr_launcher_identity: the EXACT herdr workspace that the
 # process making this spawn is itself running in.
 #
@@ -2120,6 +2214,7 @@ fm_backend_herdr_workspace_ensure() {  # <session> <cwd> [<launcher-relationship
     return 3
   fi
   wsid=${matches%%$'\n'*}
+  [ -n "$wsid" ] || wsid=$(fm_backend_herdr_workspace_adopt_legacy "$session" "$label") || wsid=""
   if [ -n "$wsid" ]; then
     FM_BACKEND_HERDR_WS_ID=$wsid
     printf '%s' "$wsid"
